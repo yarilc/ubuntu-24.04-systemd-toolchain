@@ -58,13 +58,20 @@ default, or the bundle you pass with `--ca-bundle`:
 `localhost/ubuntu-2404-systemd:1.0.0`, inspects its exact image ID, and writes
 `ubuntu-2404-systemd-1.0.0.json` to
 `${XDG_CONFIG_HOME:-~/.config}/ubuntu-24.04-systemd-toolchain` (choose another
-directory outside the kit with `--recipe-dir DIR`). Run the printed
-registration command from outside every workspace:
+directory outside the kit with `--recipe-dir DIR`), then prints the recipe path
+and the registration command. Run that command as printed, with any sandbox
+wrapper in place of `sandbox-container`. For a kit cloned in
+`~/kits/ubuntu-24.04-systemd-toolchain` it reads:
 
 ```bash
-cd ~
-sandbox-container --container-toolchain add ~/.config/ubuntu-24.04-systemd-toolchain/ubuntu-2404-systemd-1.0.0.json
+cd /home/me/kits/ubuntu-24.04-systemd-toolchain && sandbox-container --container-toolchain add /home/me/.config/ubuntu-24.04-systemd-toolchain/ubuntu-2404-systemd-1.0.0.json
 ```
+
+Do not run it from `~`: `--container-toolchain add` refuses a recipe inside the
+directory it runs from (or inside that directory's parent, when setup saved the
+worktree scope), and the recipe directory is inside your home directory. The
+printed command enters the kit directory instead, or the kit's `tests`
+directory when the kit sits directly in your home directory.
 
 Registration copies the exact image ID into the shared library and checks
 Ubuntu 24.04 and systemd offline. Sessions that already have a container engine
@@ -120,15 +127,20 @@ podman machine list
 against the machine's rootless engine and CA bundle. It defaults to
 `-Machine podman-machine-default` and writes `ubuntu-2404-systemd-1.0.0.json`
 under `%LOCALAPPDATA%\ubuntu-24.04-systemd-toolchain` (override with
-`-RecipeDir`). From outside every workspace, run the printed registration
-command with any sandbox wrapper (for example `sandbox-container` or
-`codex-container`):
+`-RecipeDir`), then prints the recipe path and the registration commands. Run
+both lines as printed, with any sandbox wrapper (for example
+`sandbox-container` or `codex-container`). For a kit cloned in
+`C:\Kits\ubuntu-24.04-systemd-toolchain` they read:
 
 ```powershell
-Set-Location $env:USERPROFILE
-$recipe = Join-Path $env:LOCALAPPDATA 'ubuntu-24.04-systemd-toolchain\ubuntu-2404-systemd-1.0.0.json'
-sandbox-container --container-toolchain add $recipe
+Set-Location -LiteralPath 'C:\Kits\ubuntu-24.04-systemd-toolchain'
+sandbox-container --container-toolchain add 'C:\Users\me\AppData\Local\ubuntu-24.04-systemd-toolchain\ubuntu-2404-systemd-1.0.0.json'
 ```
+
+Do not run them from your home folder, which contains `%LOCALAPPDATA%`: the
+wrappers refuse a recipe inside the directory they run from. The printed
+commands enter the kit folder instead, or the kit's `tests` folder when the
+kit sits directly in your home folder.
 
 Listing, verifying, upgrading, and removing work the same way from PowerShell
 (`list`, `verify ubuntu-2404-systemd`, `remove ubuntu-2404-systemd`). If you
