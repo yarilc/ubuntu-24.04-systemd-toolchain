@@ -3,10 +3,18 @@
 An Ubuntu 24.04 image (`localhost/ubuntu-2404-systemd:1.0.0`) for end-to-end
 tests of systemd services in a sandbox session.
 
-The build starts from the pinned Ubuntu 24.04 amd64 base image, installs
-`systemd` and `systemd-sysv` from Noble snapshot `20261125T000000Z` verified
-with the Ubuntu archive keyring, confines the build CA bundle to a Podman
-build secret, and configures `/sbin/init` as the default command.
+The build starts from the pinned multi-arch Ubuntu 24.04 OCI index
+(`linux/amd64` and `linux/arm64/v8`), installs `systemd` and `systemd-sysv`
+from Noble snapshot `20261125T000000Z` verified with the Ubuntu archive
+keyring, confines the build CA bundle to a Podman build secret, and configures
+`/sbin/init` as the default command.
+
+## Architecture status
+
+| Target Linux architecture | Base OCI index | APT snapshot | Status |
+| --- | --- | --- | --- |
+| `x86_64` (`amd64`) | `ubuntu@sha256:562111b8...` (`linux/amd64`) | `20261125T000000Z` (`binary-amd64`) | Reviewed and pinned (`1.0.0`) |
+| `aarch64` (`arm64`) | `ubuntu@sha256:562111b8...` (`linux/arm64/v8`) | `20261125T000000Z` (`binary-arm64`) | Reviewed and pinned (`1.0.0`) |
 
 ## Operators
 
@@ -22,11 +30,12 @@ files inside a session's writable mounts.
 
 ### Linux and WSL
 
-Use this workflow on a native Linux host or inside a standalone WSL2 Linux
-distribution (for example Ubuntu in WSL2) that runs its own rootless Podman
-engine and Linux sandbox wrapper. If you run the sandbox from Windows
-PowerShell with Podman Desktop's WSL-backed Podman Machine instead, follow
-[Windows (Podman Machine)](#windows-podman-machine).
+Use this workflow on a native Linux host (`x86_64` or `aarch64`) or inside a
+standalone WSL2 Linux distribution (for example Ubuntu in WSL2) that runs its
+own rootless Podman engine and Linux sandbox wrapper. On Apple Silicon macOS
+with Podman Desktop, follow [macOS (Apple Silicon Podman Machine)](#macos-apple-silicon-podman-machine).
+If you run the sandbox from Windows PowerShell with Podman Desktop's WSL-backed
+Podman Machine instead, follow [Windows (Podman Machine)](#windows-podman-machine).
 
 Prerequisites:
 - rootless Podman running as your own non-root user:
@@ -44,19 +53,25 @@ Prerequisites:
   LF line endings;
 - a configured sandbox wrapper (`--container-setup`) with an engine image that
   supports nested systemd cgroup delegation;
+- Python 3, which `build.sh` and the sandbox wrappers need on the host;
 - network access to Docker Hub and `snapshot.ubuntu.com` during the build only.
 
 On a network that re-signs TLS, `build.sh` trusts the host system CA bundle by
-default, or the bundle you pass with `--ca-bundle`:
+default, or the bundle you pass with `--ca-bundle`. For every Linux build,
+`build.sh` stages a `0400` copy of the CA bundle inside a newly created private
+`0700` temporary directory (labeled `container_file_t:s0` on SELinux-enforcing
+hosts) and removes it immediately after `podman build`, so custom CA bundles
+under `$HOME` work on SELinux-enforcing hosts without modifying or relabeling
+your file:
 
 ```bash
 ./build.sh                                  # or: ./build.sh --ca-bundle /path/to/corporate-ca.pem
 ```
 
-`build.sh` refuses root, a rootful engine, `CONTAINER_CONNECTION`, and any
-`CONTAINER_HOST` that is not a local `unix://` socket. It builds
-`localhost/ubuntu-2404-systemd:1.0.0`, inspects its exact image ID, and writes
-`ubuntu-2404-systemd-1.0.0.json` to
+`build.sh` refuses root, a rootful engine, an unverifiable SELinux state,
+`--machine` on Linux, `CONTAINER_CONNECTION`, and any `CONTAINER_HOST` that is
+not a local `unix://` socket. It builds `localhost/ubuntu-2404-systemd:1.0.0`,
+inspects its exact image ID, and writes `ubuntu-2404-systemd-1.0.0.json` to
 `${XDG_CONFIG_HOME:-~/.config}/ubuntu-24.04-systemd-toolchain` (choose another
 directory outside the kit with `--recipe-dir DIR`), then prints the recipe path
 and the registration command. Run that command as printed, with any sandbox
@@ -147,6 +162,52 @@ Listing, verifying, upgrading, and removing work the same way from PowerShell
 recreate the Podman Machine, its images and toolchain library are removed:
 rerun `--container-setup`, then `.\build.ps1` and `--container-toolchain add`.
 
+### macOS (Apple Silicon Podman Machine)
+
+Use this workflow from a native macOS terminal (`zsh` or `bash`) on Apple
+Silicon (`arm64` / `aarch64`) when running Podman Desktop's Linux Podman
+Machine with a `sandbox-ref-47+` managed sandbox command (`sandbox-ref-48+`
+required for SELinux-enforcing Podman Machine Linux guests).
+
+Prerequisites:
+- a running rootless Podman Machine (`podman machine list`) and a configured
+  macOS sandbox wrapper (`--container-install` / `--container-setup`,
+  `sandbox-ref-48+` recommended) with an engine image that supports nested
+  systemd cgroup delegation;
+- Python 3 on macOS (also required by the sandbox wrapper);
+- keep this checkout and `--recipe-dir` under a host path shared with the
+  Podman Machine at the same absolute path (such as
+  `~/kits/ubuntu-24.04-systemd-toolchain` and the default
+  `~/.config/ubuntu-24.04-systemd-toolchain`, or an explicitly shared
+  `--volume`), outside every sandbox workspace;
+- network access to Docker Hub and `snapshot.ubuntu.com` from the Podman
+  Machine during the build (behind a TLS-intercepting proxy, import your CA
+  into the Podman Machine and enable host CA trust in `--container-setup`, or
+  pass `--ca-bundle` on a shared path).
+
+From a native macOS terminal:
+
+```bash
+git clone https://github.com/yarilc/ubuntu-24.04-systemd-toolchain.git ~/kits/ubuntu-24.04-systemd-toolchain
+cd ~/kits/ubuntu-24.04-systemd-toolchain
+./build.sh
+```
+
+`build.sh` automatically detects `Darwin`, checks that the selected rootless
+Podman Machine (`--machine`, defaulting to `$SANDBOX_CONTAINER_MACOS_MACHINE`
+or `podman-machine-default`) is running, delegates the native `aarch64` build
+inside the machine automatically (with SELinux-safe CA staging), writes
+`ubuntu-2404-systemd-1.0.0.json` under
+`~/.config/ubuntu-24.04-systemd-toolchain`, and prints the exact command to run
+directly from your macOS terminal — no manual `podman machine ssh` is required.
+Run the printed `--container-toolchain add` command with any configured sandbox
+wrapper (`sandbox-container`, `claude-container`, `codex-container`, etc.),
+never from `~`.
+
+If you recreate the Podman Machine, its images and toolchain library are
+removed: rerun `--container-install` / `--container-setup`, then rerun
+`./build.sh` and `--container-toolchain add`.
+
 ## Verify systemd in the session
 
 Start a sandbox session from this checkout (for example `sandbox-container`,
@@ -184,4 +245,15 @@ podman exec "$target" timeout 120 sh -c '
 '
 # Run the service tests with podman exec "$target" ...
 podman stop "$target"
+```
+
+## Host unit tests
+
+Run the installer and `Containerfile` test suite on the host (no network or live
+Podman build required):
+
+```bash
+UBUNTU_TOOLCHAIN_TEST_TMPDIR="$HOME/.cache" \
+    SANDBOX_CONTAINER_DIR=../sandbox-container \
+    python3 -m unittest discover -s tests -v
 ```
